@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { withDatabase } from "../../src/db";
+import { assertTestDatabase } from "./database-guard";
 import { orderItems, orders, products } from "../../src/db/schema";
 import { POST as checkout } from "../../src/app/api/orders/route";
 import { GET as getOrder } from "../../src/app/api/orders/[id]/route";
@@ -35,7 +36,12 @@ async function inventory() {
 }
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("checkout on an isolated Postgres branch", () => {
-  beforeAll(() => vi.stubEnv("DATABASE_URL", process.env.TEST_DATABASE_URL));
+  beforeAll(() => {
+    const testUrl = process.env.TEST_DATABASE_URL;
+    if (!testUrl) throw new Error("Missing TEST_DATABASE_URL");
+    assertTestDatabase(testUrl, process.env.DATABASE_URL);
+    vi.stubEnv("DATABASE_URL", testUrl);
+  });
   afterAll(() => vi.unstubAllEnvs());
   beforeEach(async () => {
     await withDatabase(async db => {
