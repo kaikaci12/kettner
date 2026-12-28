@@ -2,8 +2,6 @@ import { handle, json } from "../../../../server/http";
 import { getOrder } from "../../../../server/orders";
 import { identifier } from "../../../../server/validation";
 
-export const dynamic = "force-dynamic";
-
 export function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
