@@ -3,12 +3,7 @@
   "name": "mini-ecommerce",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-01-01",
-  // OpenNext page rendering reuses promises after the originating request ends.
-  "compatibility_flags": [
-    "nodejs_compat",
-    "global_fetch_strictly_public",
-    "no_handle_cross_request_promise_resolution"
-  ],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "mini-ecommerce" }],
   "images": { "binding": "IMAGES" }
