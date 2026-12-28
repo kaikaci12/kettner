@@ -13,8 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed.ts",
-    "test": "vitest run --config tests/api/vitest.config.ts",
-    "test:watch": "vitest --config tests/api/vitest.config.ts",
+    "test": "vitest run --config tests/api/vitest.config.mts",
+    "test:watch": "vitest --config tests/api/vitest.config.mts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "npm run cf:build && opennextjs-cloudflare preview",
     "cf:deploy": "npm run cf:build && opennextjs-cloudflare deploy"
