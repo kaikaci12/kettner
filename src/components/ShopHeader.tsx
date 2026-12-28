@@ -30,14 +30,13 @@ function HeaderNav() {
         <Link
           href="/cart"
           aria-current={isCart ? "page" : undefined}
-          aria-label={`Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}
           className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-[var(--radius-sm)] border px-3.5 text-[15px] font-medium transition-colors active:scale-[0.985] ${
             isCart
               ? "border-ink bg-ink text-ground"
               : "border-border-strong bg-surface-raised text-ink hover:border-ink"
           }`}
         >
-          <span>Cart</span>
+          <span>Cart</span>{" "}
           <span
             key={cartCount}
             data-testid="cart-count"
@@ -50,6 +49,9 @@ function HeaderNav() {
             }`}
           >
             {cartCount}
+          </span>{" "}
+          <span className="sr-only">
+            {cartCount === 1 ? "item" : "items"}
           </span>
         </Link>
       </nav>
@@ -76,13 +78,14 @@ function HeaderNavFallback() {
         href="/cart"
         className="inline-flex min-h-[44px] items-center gap-2.5 rounded-[var(--radius-sm)] border border-border-strong bg-surface-raised px-3.5 text-[15px] font-medium text-ink"
       >
-        <span>Cart</span>
+        <span>Cart</span>{" "}
         <span
           data-testid="cart-count"
           className="inline-flex min-w-[22px] items-center justify-center rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-ink-muted"
         >
           0
-        </span>
+        </span>{" "}
+        <span className="sr-only">items</span>
       </Link>
     </nav>
   );
