@@ -26,16 +26,6 @@ export function StockBadge({ stock, compact = false }: StockBadgeProps) {
       data-stock-state={state}
       className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-0.5 text-[13px] font-medium tabular-nums ${styles}`}
     >
-      <span
-        aria-hidden="true"
-        className={`h-1.5 w-1.5 rounded-full ${
-          state === "out"
-            ? "bg-danger"
-            : state === "low"
-              ? "bg-warning"
-              : "bg-success"
-        }`}
-      />
       {label}
     </span>
   );
