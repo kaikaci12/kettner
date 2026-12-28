@@ -38,6 +38,7 @@ Errors always: `{ "error": { "code": string, "message": string, "details"?: any 
 
 ### `POST /api/cart/validate`
 Body `{ items: { productId: string, quantity: number }[] }`.
+**Totals rule (decided): `lineTotalCents`, `subtotalCents`, `totalCents` are computed from the *effective* quantity = `adjustedQuantity ?? quantity` (clamped to stock; 0 / excluded when unavailable).** `quantity` stays the requested value.
 200 `{ lines: { productId, name, imageUrl, unitPriceCents, quantity, lineTotalCents, stock, available: boolean, adjustedQuantity?: number }[], subtotalCents, totalCents }` — server-priced; quantity clamped info via `adjustedQuantity`; unknown products flagged `available:false`. Used by cart page to render authoritative prices.
 
 ### `POST /api/orders`
