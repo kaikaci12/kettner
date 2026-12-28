@@ -98,3 +98,38 @@ npm run cf:deploy
 ```
 
 For local preview, supply the development URL through an untracked `.dev.vars` file and keep it out of Git. Enter the production connection string only at the Wrangler secret prompt. Preview and deploy each rebuild the Worker. Verify the deployed catalog with `GET /api/products` before placing a test order.
+
+## Design decisions
+
+### Brand and copy
+**Kettner** is a small-batch desk hardware and manual coffee equipment shop. The wordmark is type-only (`Fraunces`) without decorative icons or generated marks. Copy stays direct and concrete—materials, capacities, dimensions, and shipping/pricing rules—with no placeholder filler, fabricated reviews, or promotional cliches.
+
+### Visual system and typography
+All visual tokens live in a single `@theme` system inside [`src/app/globals.css`](src/app/globals.css):
+- **Palette**: Warm unbleached paper ground (`#faf8f5`), limestone surface (`#f2efe9`), warm espresso charcoal ink (`#1b1917`), muted stone secondary ink (`#5c564f`, >5.5:1 contrast), and one kiln terracotta accent (`#a63d1f`, 6.2:1 contrast with white text). Semantic pine, ochre, and crimson tones are reserved strictly for stock availability, order status, and error alerts.
+- **Typography**: `Fraunces` for headings and the wordmark, `DM Sans` for interface and body copy, and `IBM Plex Mono` for order UUIDs and status badges, loaded via `next/font/google`. All monetary amounts, quantities, and stock counts use `tabular-nums` so totals align vertically without shifting on updates.
+- **Layout rhythm**: Consistent `1280px` max width with equal outer edges across header, main content, and footer (`360px` mobile through desktop). Product photography uses fixed `4:3` containers, responsive `sizes`, neutral blur placeholders, and eager/high-priority loading on the first row.
+
+### Client-side cart and server-authoritative pricing
+The cart is persisted client-side under `localStorage['mini-cart-v1']` as `[{ productId, quantity }]` only—never prices or totals. [`src/lib/client/cart.ts`](src/lib/client/cart.ts) uses `useSyncExternalStore` with a stable empty server snapshot to avoid React hydration mismatches, cross-tab `storage` synchronization, and defensive sanitization against malformed JSON, non-UUID IDs, duplicate entries, or tampered `priceCents` fields. Both `/cart` and `/checkout` call `POST /api/cart/validate` to display authoritative server prices and effective totals, and `/checkout` sends a per-attempt UUID `Idempotency-Key` reused across retries (and rotated only when cart contents change).
+
+For DB-free local UI previews before provisioning Neon credentials, set `NEXT_PUBLIC_USE_MOCK=1` to route [`src/lib/client/api.ts`](src/lib/client/api.ts) to the contract-matched in-memory store in [`src/lib/client/mock.ts`](src/lib/client/mock.ts). By default (`NEXT_PUBLIC_USE_MOCK` unset), all reads and mutations hit the live `/api/*` endpoints.
+
+### State handling, motion, and accessibility
+- **States**: Every route implements layout-matched loading skeletons, empty states, retryable error banners (`data-testid="error-banner"`), low-stock (`Only N left`) and sold-out indicators, disabled controls during in-flight actions, and one-click cart reconciliation when checkout returns `409 INSUFFICIENT_STOCK`.
+- **Accessibility**: Semantic landmarks (`header`, `nav`, `main`, `aside`, `footer`), skip-to-content link, visible `<label>` associations, `aria-invalid` / `aria-describedby` inline field errors, `aria-live` status regions for cart updates, visible `:focus-visible` rings, and `>= 44px` hit targets. Verified with `@axe-core/playwright` (0 serious/critical WCAG 2.1 AA violations across all routes at `1440px` and `390px`).
+- **Motion**: Restrained, tactile CSS transitions (`cubic-bezier(0.2, 0, 0, 1)`) for hero entrance, card lift/photo scale on hover, add-to-cart feedback, quantity updates, and error alerts, all disabled automatically under `prefers-reduced-motion: reduce`.
+
+### Screenshots
+
+| Desktop catalog (`1440px`) | Mobile catalog (`390px`) |
+| --- | --- |
+| ![Desktop catalog](docs/screenshots/catalog-desktop.png) | ![Mobile catalog](docs/screenshots/catalog-mobile.png) |
+
+| Product detail (low stock) | Cart (server-priced) |
+| --- | --- |
+| ![Product detail](docs/screenshots/product-detail-desktop.png) | ![Cart](docs/screenshots/cart-desktop.png) |
+
+| Checkout | Order confirmation (`pending`) |
+| --- | --- |
+| ![Checkout](docs/screenshots/checkout-desktop.png) | ![Order confirmation](docs/screenshots/order-confirmation-desktop.png) |
