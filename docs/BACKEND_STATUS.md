@@ -1,0 +1,1 @@
+- schema+migration+seed done. Catalog matches the frontend mock. All 12 Unsplash URLs returned 200. Migration and seed pending Neon credentials.
