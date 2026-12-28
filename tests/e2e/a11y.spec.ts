@@ -12,6 +12,15 @@ async function expectNoSeriousViolations(
   page: Parameters<typeof test>[1] extends never ? never : import("@playwright/test").Page,
   routeLabel: string,
 ) {
+  // Wait for CSS entry animations (e.g. animate-page-fade opacity 0->1) to settle
+  // so axe measures final rendered contrast rather than mid-transition opacity.
+  await page.evaluate(async () => {
+    const running = document
+      .getAnimations()
+      .filter((a) => a.playState === "running");
+    await Promise.all(running.map((a) => a.finished.catch(() => {})));
+  });
+
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
