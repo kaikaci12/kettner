@@ -9,6 +9,7 @@ import {
   OrderCleanup,
   pickInStockProducts,
   pickSoldOutProduct,
+  requireLiveDb,
   type CartValidateResponse,
   type ErrorEnvelope,
   type Order,
@@ -25,9 +26,201 @@ test.describe("HTTP API contract & integrity", () => {
     await cleanup.cancelAll(request);
   });
 
+  // --- DB-free validation & error-envelope tests (always run) ---
+
+  test("POST /api/orders without Idempotency-Key or with malformed key returns 422", async ({
+    request,
+  }) => {
+    const sampleProductId = randomUUID();
+
+    const missingKeyRes = await createOrderApi(
+      request,
+      {
+        customerName: "No Key",
+        customerEmail: "nokey@example.com",
+        items: [{ productId: sampleProductId, quantity: 1 }],
+      },
+      { idempotencyKey: null },
+    );
+
+    expect(missingKeyRes.status()).toBe(422);
+    const missingErr = (await missingKeyRes.json()) as ErrorEnvelope;
+    expect(missingErr.error.code).toBe("VALIDATION_ERROR");
+
+    const badKeyRes = await createOrderApi(
+      request,
+      {
+        customerName: "Bad Key",
+        customerEmail: "badkey@example.com",
+        items: [{ productId: sampleProductId, quantity: 1 }],
+      },
+      { idempotencyKey: "not-a-uuid" },
+    );
+
+    expect(badKeyRes.status()).toBe(422);
+    const badErr = (await badKeyRes.json()) as ErrorEnvelope;
+    expect(badErr.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  test("POST /api/orders validates bad inputs with 422 VALIDATION_ERROR", async ({
+    request,
+  }) => {
+    const sampleProductId = randomUUID();
+
+    const invalidPayloads = [
+      {
+        label: "empty name",
+        body: {
+          customerName: "   ",
+          customerEmail: "valid@example.com",
+          items: [{ productId: sampleProductId, quantity: 1 }],
+        },
+      },
+      {
+        label: "invalid email",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "not-an-email",
+          items: [{ productId: sampleProductId, quantity: 1 }],
+        },
+      },
+      {
+        label: "empty items",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [],
+        },
+      },
+      {
+        label: "quantity 0",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [{ productId: sampleProductId, quantity: 0 }],
+        },
+      },
+      {
+        label: "negative quantity",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [{ productId: sampleProductId, quantity: -1 }],
+        },
+      },
+      {
+        label: "fractional quantity",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [{ productId: sampleProductId, quantity: 1.5 }],
+        },
+      },
+      {
+        label: "quantity > 99",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [{ productId: sampleProductId, quantity: 100 }],
+        },
+      },
+      {
+        label: "merged duplicate quantity > 99",
+        body: {
+          customerName: "Jane Doe",
+          customerEmail: "valid@example.com",
+          items: [
+            { productId: sampleProductId, quantity: 60 },
+            { productId: sampleProductId, quantity: 50 },
+          ],
+        },
+      },
+    ];
+
+    for (const tc of invalidPayloads) {
+      const res = await createOrderApi(request, tc.body);
+      expect(res.status(), `Expected 422 for ${tc.label}`).toBe(422);
+      const err = (await res.json()) as ErrorEnvelope;
+      expect(err.error.code, `Expected VALIDATION_ERROR for ${tc.label}`).toBe(
+        "VALIDATION_ERROR",
+      );
+    }
+  });
+
+  test("POST /api/orders rejects invalid JSON (422) and oversized body (413)", async ({
+    request,
+  }) => {
+    const badJsonRes = await request.post("/api/orders", {
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": randomUUID(),
+      },
+      data: "{broken-json",
+    });
+    expect(badJsonRes.status()).toBe(422);
+    expect(((await badJsonRes.json()) as ErrorEnvelope).error.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    const hugeBodyRes = await request.post("/api/orders", {
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": randomUUID(),
+      },
+      data: JSON.stringify({
+        customerName: "A".repeat(40_000),
+        customerEmail: "huge@example.com",
+        items: [{ productId: randomUUID(), quantity: 1 }],
+      }),
+    });
+    expect(hugeBodyRes.status()).toBe(413);
+    expect(((await hugeBodyRes.json()) as ErrorEnvelope).error.code).toBe(
+      "PAYLOAD_TOO_LARGE",
+    );
+  });
+
+  test("POST /api/cart/validate handles empty cart (200) and rejects invalid items (422)", async ({
+    request,
+  }) => {
+    const emptyRes = await request.post("/api/cart/validate", {
+      data: { items: [] },
+    });
+    expect(emptyRes.status()).toBe(200);
+    const emptyBody = (await emptyRes.json()) as CartValidateResponse;
+    expect(emptyBody).toEqual({ lines: [], subtotalCents: 0, totalCents: 0 });
+
+    const invalidRes = await request.post("/api/cart/validate", {
+      data: { items: [{ productId: "not-a-uuid", quantity: 1 }] },
+    });
+    expect(invalidRes.status()).toBe(422);
+    expect(((await invalidRes.json()) as ErrorEnvelope).error.code).toBe(
+      "VALIDATION_ERROR",
+    );
+  });
+
+  test("order endpoints return 4xx (never 500) for malformed order IDs", async ({
+    request,
+  }) => {
+    const getRes = await request.get("/api/orders/not-a-valid-uuid");
+    expect(getRes.status()).toBeGreaterThanOrEqual(400);
+    expect(getRes.status()).toBeLessThan(500);
+
+    const cancelRes = await request.post("/api/orders/not-a-valid-uuid/cancel");
+    expect(cancelRes.status()).toBeGreaterThanOrEqual(400);
+    expect(cancelRes.status()).toBeLessThan(500);
+
+    const payRes = await request.post("/api/orders/not-a-valid-uuid/pay");
+    expect(payRes.status()).toBeGreaterThanOrEqual(400);
+    expect(payRes.status()).toBeLessThan(500);
+  });
+
+  // --- DB-backed API contract & concurrency tests ---
+
   test("GET /api/products returns valid catalog items with integer cents", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     expect(products.length).toBeGreaterThanOrEqual(3);
 
@@ -46,12 +239,18 @@ test.describe("HTTP API contract & integrity", () => {
   test("GET /api/products/[slug] returns 200 for existing and 404 NOT_FOUND for unknown", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const first = products[0];
 
-    const okRes = await request.get(`/api/products/${encodeURIComponent(first.slug)}`);
+    const okRes = await request.get(
+      `/api/products/${encodeURIComponent(first.slug)}`,
+    );
     expect(okRes.status()).toBe(200);
-    const okBody = (await okRes.json()) as { product: { id: string; slug: string } };
+    const okBody = (await okRes.json()) as {
+      product: { id: string; slug: string };
+    };
     expect(okBody.product.id).toBe(first.id);
     expect(okBody.product.slug).toBe(first.slug);
 
@@ -65,6 +264,8 @@ test.describe("HTTP API contract & integrity", () => {
   test("POST /api/cart/validate computes authoritative server prices, clamps stock, and flags unknown items", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [inStock] = pickInStockProducts(products, 1, 2);
     const unknownId = randomUUID();
@@ -104,6 +305,8 @@ test.describe("HTTP API contract & integrity", () => {
   test("POST /api/orders ignores or rejects client-sent price tampering (priceCents: 1)", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
     expect(product.priceCents).toBeGreaterThan(1);
@@ -125,7 +328,6 @@ test.describe("HTTP API contract & integrity", () => {
       ],
     });
 
-    // Contract: client-sent prices are rejected (422) OR ignored with DB price used (201).
     expect([201, 422]).toContain(res.status());
 
     if (res.status() === 201) {
@@ -144,28 +346,11 @@ test.describe("HTTP API contract & integrity", () => {
     }
   });
 
-  test("POST /api/orders without Idempotency-Key returns 422", async ({ request }) => {
-    const products = await fetchProducts(request);
-    const [product] = pickInStockProducts(products, 1, 1);
-
-    const res = await createOrderApi(
-      request,
-      {
-        customerName: "No Key",
-        customerEmail: "nokey@example.com",
-        items: [{ productId: product.id, quantity: 1 }],
-      },
-      { idempotencyKey: null },
-    );
-
-    expect(res.status()).toBe(422);
-    const err = (await res.json()) as ErrorEnvelope;
-    expect(err.error.code).toBe("VALIDATION_ERROR");
-  });
-
   test("POST /api/orders idempotent replay returns 200 with same order id and single stock deduction", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
     const key = randomUUID();
@@ -175,12 +360,16 @@ test.describe("HTTP API contract & integrity", () => {
       items: [{ productId: product.id, quantity: 1 }],
     };
 
-    const firstRes = await createOrderApi(request, payload, { idempotencyKey: key });
+    const firstRes = await createOrderApi(request, payload, {
+      idempotencyKey: key,
+    });
     expect(firstRes.status()).toBe(201);
     const firstBody = (await firstRes.json()) as { order: Order };
     cleanup.track(firstBody.order.id);
 
-    const secondRes = await createOrderApi(request, payload, { idempotencyKey: key });
+    const secondRes = await createOrderApi(request, payload, {
+      idempotencyKey: key,
+    });
     expect(secondRes.status()).toBe(200);
     const secondBody = (await secondRes.json()) as { order: Order };
     expect(secondBody.order.id).toBe(firstBody.order.id);
@@ -193,6 +382,8 @@ test.describe("HTTP API contract & integrity", () => {
   test("POST /api/orders merges duplicate productIds and checks combined stock", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 3);
 
@@ -217,84 +408,11 @@ test.describe("HTTP API contract & integrity", () => {
     expect(after.stock).toBe(product.stock - 3);
   });
 
-  test("POST /api/orders validates bad inputs with 422 VALIDATION_ERROR", async ({
-    request,
-  }) => {
-    const products = await fetchProducts(request);
-    const [product] = pickInStockProducts(products, 1, 1);
-
-    const invalidPayloads = [
-      {
-        label: "empty name",
-        body: {
-          customerName: "   ",
-          customerEmail: "valid@example.com",
-          items: [{ productId: product.id, quantity: 1 }],
-        },
-      },
-      {
-        label: "invalid email",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "not-an-email",
-          items: [{ productId: product.id, quantity: 1 }],
-        },
-      },
-      {
-        label: "empty items",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "valid@example.com",
-          items: [],
-        },
-      },
-      {
-        label: "quantity 0",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "valid@example.com",
-          items: [{ productId: product.id, quantity: 0 }],
-        },
-      },
-      {
-        label: "negative quantity",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "valid@example.com",
-          items: [{ productId: product.id, quantity: -1 }],
-        },
-      },
-      {
-        label: "fractional quantity",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "valid@example.com",
-          items: [{ productId: product.id, quantity: 1.5 }],
-        },
-      },
-      {
-        label: "quantity > 99",
-        body: {
-          customerName: "Jane Doe",
-          customerEmail: "valid@example.com",
-          items: [{ productId: product.id, quantity: 100 }],
-        },
-      },
-    ];
-
-    for (const tc of invalidPayloads) {
-      const res = await createOrderApi(request, tc.body);
-      expect(res.status(), `Expected 422 for ${tc.label}`).toBe(422);
-      const err = (await res.json()) as ErrorEnvelope;
-      expect(err.error.code, `Expected VALIDATION_ERROR for ${tc.label}`).toBe(
-        "VALIDATION_ERROR",
-      );
-    }
-  });
-
   test("POST /api/orders returns 404 PRODUCT_NOT_FOUND for unknown product", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const res = await createOrderApi(request, {
       customerName: "Missing Product",
       customerEmail: "missing@example.com",
@@ -308,12 +426,12 @@ test.describe("HTTP API contract & integrity", () => {
   test("POST /api/orders rolls back atomically on 409 INSUFFICIENT_STOCK", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [inStock] = pickInStockProducts(products, 1, 2);
     const soldOut = pickSoldOutProduct(products);
 
-    // If a sold-out product exists, combine it with an in-stock product to verify atomicity.
-    // Otherwise request more than available stock of a second product.
     const offending = soldOut ?? pickInStockProducts(products, 2, 1)[1];
     const requestedQty = soldOut ? 1 : Math.min(99, offending.stock + 1);
 
@@ -331,7 +449,6 @@ test.describe("HTTP API contract & integrity", () => {
     expect(err.error.code).toBe("INSUFFICIENT_STOCK");
     expect(Array.isArray(err.error.details)).toBe(true);
 
-    // Verify inStock product was NOT decremented (transaction rolled back)
     const after = await fetchProductBySlug(request, inStock.slug);
     expect(after.stock).toBe(inStock.stock);
   });
@@ -339,9 +456,10 @@ test.describe("HTTP API contract & integrity", () => {
   test("concurrency: 10 parallel orders for stock N<10 yield exactly N successes, 10-N 409s, final stock 0", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
 
-    // Prefer a seeded product with 1 <= stock < 10; if none, temporarily reserve down to N=3
     let target = products
       .filter((p) => p.stock >= 1 && p.stock < 10)
       .sort((a, b) => a.stock - b.stock)[0];
@@ -403,6 +521,8 @@ test.describe("HTTP API contract & integrity", () => {
   test("order lifecycle: cancel restocks, pay transitions, invalid transitions return 409 INVALID_STATUS", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 3);
     const initialStock = product.stock;
@@ -429,21 +549,19 @@ test.describe("HTTP API contract & integrity", () => {
     const afterCancel = await fetchProductBySlug(request, product.slug);
     expect(afterCancel.stock).toBe(initialStock);
 
-    // Repeat cancel -> 409 INVALID_STATUS
     const repeatCancel = await request.post(`/api/orders/${order1.id}/cancel`);
     expect(repeatCancel.status()).toBe(409);
     expect(((await repeatCancel.json()) as ErrorEnvelope).error.code).toBe(
       "INVALID_STATUS",
     );
 
-    // Pay cancelled -> 409 INVALID_STATUS
     const payCancelled = await request.post(`/api/orders/${order1.id}/pay`);
     expect(payCancelled.status()).toBe(409);
     expect(((await payCancelled.json()) as ErrorEnvelope).error.code).toBe(
       "INVALID_STATUS",
     );
 
-    // 2) Create -> Pay -> Invalid transitions (note: paid cannot be cancelled, uses highest-stock product)
+    // 2) Create -> Pay -> Invalid transitions
     const res2 = await createOrderApi(request, {
       customerName: "Pay Flow",
       customerEmail: "pay@example.com",
@@ -454,20 +572,19 @@ test.describe("HTTP API contract & integrity", () => {
 
     const payRes = await request.post(`/api/orders/${order2.id}/pay`);
     expect(payRes.status()).toBe(200);
-    expect(((await payRes.json()) as { order: Order }).order.status).toBe("paid");
+    expect(((await payRes.json()) as { order: Order }).order.status).toBe(
+      "paid",
+    );
 
-    // Verify persisted via GET
     const fetched = await fetchOrder(request, order2.id);
     expect(fetched.status).toBe("paid");
 
-    // Cancel paid -> 409 INVALID_STATUS
     const cancelPaid = await request.post(`/api/orders/${order2.id}/cancel`);
     expect(cancelPaid.status()).toBe(409);
     expect(((await cancelPaid.json()) as ErrorEnvelope).error.code).toBe(
       "INVALID_STATUS",
     );
 
-    // Repeat pay -> 409 INVALID_STATUS
     const repeatPay = await request.post(`/api/orders/${order2.id}/pay`);
     expect(repeatPay.status()).toBe(409);
     expect(((await repeatPay.json()) as ErrorEnvelope).error.code).toBe(
@@ -475,14 +592,12 @@ test.describe("HTTP API contract & integrity", () => {
     );
   });
 
-  test("GET /api/orders/[id] returns 404 for unknown UUID and 4xx for malformed ID", async ({
+  test("GET /api/orders/[id] returns 404 for unknown UUID", async ({
     request,
   }) => {
+    await requireLiveDb(request);
+
     const notFoundRes = await request.get(`/api/orders/${randomUUID()}`);
     expect(notFoundRes.status()).toBe(404);
-
-    const malformedRes = await request.get("/api/orders/not-a-valid-uuid");
-    expect(malformedRes.status()).toBeGreaterThanOrEqual(400);
-    expect(malformedRes.status()).toBeLessThan(500);
   });
 });

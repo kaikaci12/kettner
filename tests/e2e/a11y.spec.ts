@@ -4,6 +4,7 @@ import {
   fetchProducts,
   OrderCleanup,
   pickInStockProducts,
+  requireLiveDb,
 } from "./helpers/api";
 import { TESTIDS } from "./helpers/testids";
 
@@ -49,6 +50,7 @@ test.describe("Accessibility (axe) & keyboard-only checkout", () => {
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
 
@@ -87,6 +89,7 @@ test.describe("Accessibility (axe) & keyboard-only checkout", () => {
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
 

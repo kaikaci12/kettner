@@ -44,7 +44,7 @@ export default defineConfig({
   webServer: useExternalServer
     ? undefined
     : {
-        command: "npm run dev -- --port 3100",
+        command: "node node_modules/next/dist/bin/next dev --port 3100",
         url: baseURL,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,

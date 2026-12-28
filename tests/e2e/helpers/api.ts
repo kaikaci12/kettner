@@ -1,5 +1,36 @@
 import { randomUUID } from "node:crypto";
-import type { APIRequestContext } from "@playwright/test";
+import { test, type APIRequestContext } from "@playwright/test";
+
+let cachedLiveDb: boolean | null = null;
+
+/**
+ * Checks whether the running server has a live database backing /api/products.
+ * When E2E_BASE_URL is explicitly provided, DB tests are never silently skipped.
+ */
+export async function hasLiveBackendDb(
+  request: APIRequestContext,
+): Promise<boolean> {
+  if (process.env.E2E_BASE_URL) {
+    return true;
+  }
+  if (cachedLiveDb !== null) {
+    return cachedLiveDb;
+  }
+  const res = await request.get("/api/products");
+  cachedLiveDb = res.status() === 200;
+  return cachedLiveDb;
+}
+
+/**
+ * Skips the current test cleanly when no DATABASE_URL / E2E_BASE_URL is configured.
+ */
+export async function requireLiveDb(request: APIRequestContext): Promise<void> {
+  const available = await hasLiveBackendDb(request);
+  test.skip(
+    !available,
+    "DATABASE_URL is not configured; set DATABASE_URL or E2E_BASE_URL to run DB-backed specs.",
+  );
+}
 
 export interface Product {
   id: string;

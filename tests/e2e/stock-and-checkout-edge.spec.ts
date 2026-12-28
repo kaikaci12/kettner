@@ -7,6 +7,7 @@ import {
   pickInStockProducts,
   pickLowStockProduct,
   pickSoldOutProduct,
+  requireLiveDb,
   type Order,
 } from "./helpers/api";
 import { TESTIDS } from "./helpers/testids";
@@ -26,6 +27,7 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const soldOut = pickSoldOutProduct(products);
     const lowStock =
@@ -86,6 +88,7 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const target =
       pickLowStockProduct(products) ?? pickInStockProducts(products, 1, 1)[0];
@@ -136,6 +139,7 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 3);
     const stockBefore = product.stock;
@@ -191,6 +195,7 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 1);
 

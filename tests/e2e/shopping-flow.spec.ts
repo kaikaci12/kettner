@@ -8,6 +8,7 @@ import {
   OrderCleanup,
   parseUsdToCents,
   pickInStockProducts,
+  requireLiveDb,
   type Order,
 } from "./helpers/api";
 import { TESTIDS } from "./helpers/testids";
@@ -27,6 +28,7 @@ test.describe("Core shopping flow, cart persistence & totals", () => {
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [productA, productB] = pickInStockProducts(products, 2, 3);
 
@@ -166,6 +168,7 @@ test.describe("Core shopping flow, cart persistence & totals", () => {
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
 
@@ -212,6 +215,7 @@ test.describe("Core shopping flow, cart persistence & totals", () => {
     page,
     request,
   }) => {
+    await requireLiveDb(request);
     const products = await fetchProducts(request);
     const [product] = pickInStockProducts(products, 1, 2);
     const initialStock = product.stock;
@@ -239,7 +243,9 @@ test.describe("Core shopping flow, cart persistence & totals", () => {
 
   test("unknown order id renders 404 / not-found state cleanly", async ({
     page,
+    request,
   }) => {
+    await requireLiveDb(request);
     await page.goto("/orders/00000000-0000-4000-8000-000000000000");
     await expect(
       page
