@@ -1,8 +1,8 @@
 /**
  * Centralized data-testid selectors synchronized with docs/TESTIDS.md.
- * Update here whenever docs/TESTIDS.md adds or refines test IDs.
  */
 export const TESTIDS = {
+  // Required selectors
   productCard: "product-card",
   addToCart: "add-to-cart",
   cartCount: "cart-count",
@@ -18,4 +18,11 @@ export const TESTIDS = {
   orderStatus: "order-status",
   orderId: "order-id",
   errorBanner: "error-banner",
+  // Supplementary selectors from docs/TESTIDS.md
+  stockBadge: "stock-badge",
+  qtyValue: "qty-value",
+  checkoutLink: "checkout-link",
+  adjustStock: "adjust-stock",
+  orderPay: "order-pay",
+  orderCancel: "order-cancel",
 } as const;

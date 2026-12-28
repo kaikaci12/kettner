@@ -85,12 +85,14 @@ test.describe("HTTP API contract & integrity", () => {
 
     expect(validLine).toBeDefined();
     expect(validLine?.unitPriceCents).toBe(inStock.priceCents);
+    expect(validLine?.quantity).toBe(inStock.stock + 5);
     expect(validLine?.available).toBe(true);
     expect(validLine?.adjustedQuantity).toBe(inStock.stock);
     expect(validLine?.lineTotalCents).toBe(inStock.priceCents * inStock.stock);
 
     expect(unknownLine).toBeDefined();
     expect(unknownLine?.available).toBe(false);
+    expect(unknownLine?.lineTotalCents).toBe(0);
 
     const expected = computeIndependentTotals([
       { priceCents: inStock.priceCents, quantity: inStock.stock },

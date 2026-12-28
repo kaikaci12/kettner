@@ -31,49 +31,54 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     const lowStock =
       pickLowStockProduct(products) ?? pickInStockProducts(products, 1, 1)[0];
 
-    // 1) Sold-out product cannot be added in UI
-    if (soldOut) {
-      await page.goto(`/products/${soldOut.slug}`);
-      const addBtn = page.getByTestId(TESTIDS.addToCart);
-      const isVisible = await addBtn.isVisible().catch(() => false);
-      if (isVisible) {
-        await expect(addBtn).toBeDisabled();
-      } else {
-        await expect(page.getByText(/sold out|out of stock/i).first()).toBeVisible();
-      }
-    }
-
-    // 2) Cannot exceed available stock in cart UI
     await page.goto("/");
     await page.evaluate(() => localStorage.removeItem("mini-cart-v1"));
     await page.reload();
 
+    // 1) Sold-out product cannot be added in catalog or detail UI
+    if (soldOut) {
+      const soldOutCard = page.locator(
+        `[data-testid="${TESTIDS.productCard}"][data-product-slug="${soldOut.slug}"]`,
+      );
+      await expect(soldOutCard).toBeVisible();
+      await expect(soldOutCard.getByTestId(TESTIDS.addToCart)).toBeDisabled();
+      await expect(soldOutCard.getByTestId(TESTIDS.stockBadge)).toHaveAttribute(
+        "data-stock-state",
+        "out",
+      );
+
+      await page.goto(`/products/${soldOut.slug}`);
+      await expect(page.getByTestId(TESTIDS.addToCart)).toBeDisabled();
+    }
+
+    // 2) Cannot exceed available stock in cart UI
     await page.goto(`/products/${lowStock.slug}`);
     await page.getByTestId(TESTIDS.addToCart).click();
     await expect(page.getByTestId(TESTIDS.cartCount)).toHaveText("1");
 
     await page.goto("/cart");
-    const line = page.getByTestId(TESTIDS.cartLine).filter({ hasText: lowStock.name });
+    const line = page.locator(
+      `[data-testid="${TESTIDS.cartLine}"][data-product-id="${lowStock.id}"]`,
+    );
     await expect(line).toBeVisible();
 
     const increaseBtn = line.getByTestId(TESTIDS.qtyIncrease);
+    const decreaseBtn = line.getByTestId(TESTIDS.qtyDecrease);
+    await expect(decreaseBtn).toBeDisabled();
+
     const targetStock = Math.min(lowStock.stock, 10);
     for (let q = 1; q < targetStock; q++) {
       await increaseBtn.click();
     }
 
     if (lowStock.stock <= 10) {
+      await expect(line.getByTestId(TESTIDS.qtyValue)).toHaveText(
+        String(lowStock.stock),
+      );
       await expect(page.getByTestId(TESTIDS.cartCount)).toHaveText(
         String(lowStock.stock),
       );
-      // Button must be disabled at stock ceiling (or clicking leaves count unchanged)
-      const disabled = await increaseBtn.isDisabled();
-      if (!disabled) {
-        await increaseBtn.click();
-      }
-      await expect(page.getByTestId(TESTIDS.cartCount)).toHaveText(
-        String(lowStock.stock),
-      );
+      await expect(increaseBtn).toBeDisabled();
     }
   });
 
@@ -85,7 +90,6 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     const target =
       pickLowStockProduct(products) ?? pickInStockProducts(products, 1, 1)[0];
 
-    // User adds 1 unit to cart and navigates to checkout
     await page.goto("/");
     await page.evaluate(() => localStorage.removeItem("mini-cart-v1"));
     await page.reload();
@@ -107,21 +111,24 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     const { order: fastOrder } = (await depleteRes.json()) as { order: Order };
     cleanup.track(fastOrder.id);
 
-    const stockBeforeSubmit = (await fetchProductBySlug(request, target.slug)).stock;
+    const stockBeforeSubmit = (await fetchProductBySlug(request, target.slug))
+      .stock;
     expect(stockBeforeSubmit).toBe(0);
 
-    // User now clicks Place Order -> expects 409 and clear UI error
+    // Submit -> expects 409 and clear UI error banner without redirect
     const orderResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/orders") && res.request().method() === "POST",
+      (res) =>
+        res.url().includes("/api/orders") && res.request().method() === "POST",
     );
     await page.getByTestId(TESTIDS.placeOrder).click();
     const orderRes = await orderResponsePromise;
     expect(orderRes.status()).toBe(409);
 
     await expect(page.getByTestId(TESTIDS.errorBanner)).toBeVisible();
-    await expect(page).toHaveURL(/\/checkout/);
+    await expect(page).toHaveURL(/\/checkout$/);
 
-    const stockAfterSubmit = (await fetchProductBySlug(request, target.slug)).stock;
+    const stockAfterSubmit = (await fetchProductBySlug(request, target.slug))
+      .stock;
     expect(stockAfterSubmit).toBe(0);
   });
 
@@ -166,7 +173,6 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
       }
     });
 
-    // Rapidly double-click the submit button
     await page.getByTestId(TESTIDS.placeOrder).dblclick();
 
     await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/i);
@@ -174,7 +180,6 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     cleanup.track(finalOrderId);
     orderIds.add(finalOrderId);
 
-    // Exactly one unique order created and stock decremented by 1
     expect(orderIds.size).toBe(1);
     expect(postResponses.length).toBeGreaterThanOrEqual(1);
 
@@ -197,12 +202,10 @@ test.describe("Stock limits, checkout failure (409) & double-submit protection",
     await page.getByTestId(TESTIDS.addToCart).click();
     await page.goto("/checkout");
 
-    // Empty name + invalid email
     await page.getByTestId(TESTIDS.checkoutName).fill("");
     await page.getByTestId(TESTIDS.checkoutEmail).fill("invalid-email");
     await page.getByTestId(TESTIDS.placeOrder).click();
 
-    // Must remain on /checkout and not create an order
-    await expect(page).toHaveURL(/\/checkout/);
+    await expect(page).toHaveURL(/\/checkout$/);
   });
 });
